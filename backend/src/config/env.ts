@@ -76,7 +76,7 @@ export const env = {
   ...parsed,
   CSRF_HMAC_SECRET: csrfSecret,
   CORS_ORIGIN_LIST: parsed.CORS_ORIGINS.split(',')
-    .map((o) => o.trim())
+    .map((o) => o.trim().replace(/\/$/, ''))
     .filter(Boolean),
   IS_PROD: parsed.NODE_ENV === 'production',
 };

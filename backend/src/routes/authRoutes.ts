@@ -25,19 +25,23 @@ function resolveClientAppOrigin(req: Request): string {
     try {
       const parsed = new URL(originHeader);
       if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
-        return parsed.origin;
+        if (!env.IS_PROD || env.CORS_ORIGIN_LIST.includes(parsed.origin)) {
+          return parsed.origin;
+        }
       }
     } catch {
       // ignore invalid header
     }
   }
 
-  const forwardedHost = req.get('x-forwarded-host');
-  if (forwardedHost) {
-    const proto = req.get('x-forwarded-proto') === 'https' ? 'https' : 'http';
-    const host = forwardedHost.split(',')[0]?.trim();
-    if (host && /^[a-zA-Z0-9.-]+(:\d+)?$/.test(host)) {
-      return `${proto}://${host}`;
+  if (!env.IS_PROD) {
+    const forwardedHost = req.get('x-forwarded-host');
+    if (forwardedHost) {
+      const proto = req.get('x-forwarded-proto') === 'https' ? 'https' : 'http';
+      const host = forwardedHost.split(',')[0]?.trim();
+      if (host && /^[a-zA-Z0-9.-]+(:\d+)?$/.test(host)) {
+        return `${proto}://${host}`;
+      }
     }
   }
 
