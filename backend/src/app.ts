@@ -3,7 +3,8 @@ import cors from 'cors';
 import express, { type Express } from 'express';
 import helmet from 'helmet';
 import { env } from './config/env.js';
-import type { DatabaseAdapter } from './db/client.js';
+import { createDatabaseAdapter, type DatabaseAdapter } from './db/client.js';
+import { runMigrations } from './db/migrate.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import { createAuthRouter } from './routes/authRoutes.js';
 import { createHealthRouter } from './routes/healthRoutes.js';
@@ -30,7 +31,7 @@ export function createApp(deps: AppDependencies): {
 
   app.use(
     helmet({
-      crossOriginResourcePolicy: { policy: 'same-site' },
+      crossOriginResourcePolicy: { policy: 'cross-origin' },
     }),
   );
 
@@ -41,12 +42,13 @@ export function createApp(deps: AppDependencies): {
           callback(null, true);
           return;
         }
-        if (env.CORS_ORIGIN_LIST.includes(origin)) {
+        const normalizedOrigin = origin.replace(/\/$/, '');
+        if (env.CORS_ORIGIN_LIST.includes(normalizedOrigin)) {
           callback(null, true);
           return;
         }
         // Allow preview subdomains in non-production if explicitly proxied or matching e2b preview
-        if (!env.IS_PROD && /^https:\/\/[a-z0-9-]+\.e2b\.app$/i.test(origin)) {
+        if (!env.IS_PROD && /^https:\/\/[a-z0-9-]+\.e2b\.app$/i.test(normalizedOrigin)) {
           callback(null, true);
           return;
         }
@@ -76,3 +78,30 @@ export function createApp(deps: AppDependencies): {
 
   return { app, mailerService, authService };
 }
+
+// Vercel Serverless / Express framework default export with lazy singleton initialization
+let serverlessAppPromise: Promise<Express> | null = null;
+
+async function getServerlessApp(): Promise<Express> {
+  if (!serverlessAppPromise) {
+    serverlessAppPromise = (async () => {
+      const db = createDatabaseAdapter();
+      await runMigrations(db);
+      const { app } = createApp({ db });
+      return app;
+    })().catch((err) => {
+      serverlessAppPromise = null;
+      throw err;
+    });
+  }
+  return serverlessAppPromise;
+}
+
+const serverlessApp: Express = express();
+serverlessApp.use((req, res, next) => {
+  getServerlessApp()
+    .then((app) => app(req, res, next))
+    .catch((err) => errorHandler(err, req, res, next));
+});
+
+export default serverlessApp;
